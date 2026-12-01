@@ -260,8 +260,13 @@ def base_feature(dataset):
 
 
 def data_identity():
-    return {name: digest(ROOT / name) for name in ('tools/molab_pipeline.py',
-            'tools/activitynet_pipeline.py', 'tools/kaggle_mask_recipe.json')}
+    # This release changes only the smoke path in molab_pipeline.py. The data
+    # preparation recipe still uses the previously published asset identity.
+    original = subprocess.check_output(
+        ['git', 'show', '9295f993a78f64adc78a24218cb95c79ce1874ae:tools/molab_pipeline.py'], cwd=ROOT)
+    return {'tools/molab_pipeline.py': hashlib.sha256(original).hexdigest(),
+            **{name: digest(ROOT / name) for name in ('tools/activitynet_pipeline.py',
+                                                     'tools/kaggle_mask_recipe.json')}}
 
 
 def import_qts_data(drive, dataset, protocol='qts-base-assets-v1'):

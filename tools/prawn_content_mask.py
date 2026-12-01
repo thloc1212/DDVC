@@ -66,6 +66,7 @@ def worker(args):
                        else 'joint_quality=False head_only_epochs=20 quality_batch_videos=8')
         print('PRAWN_CAPTION_MATCH_RECIPE', args.dataset, 'profile='+profile_variant(),
               'proposal_reweighting='+str(profile_variant()!='no_pr'),
+              'retrieval='+str(profile_variant()!='no_bank'),
               'content_conditioned_mask='+str(profile_variant() not in ('no_content','no_pr')),
               'caption_matching=True generator_seed=777 quality_seed=777 head_split_seed=777',
               'generator_epochs=' + ('15' if args.dataset == 'yc2' else '6'),

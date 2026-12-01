@@ -120,7 +120,8 @@ def smoke(args):
     import torch,yaml
     from opts import parse_opts
     from torch.utils.data import DataLoader
-    from train import build,PropSeqDataset,collate_fn,load_clip_memory_bank,load_clip_gt
+    from train import build,PropSeqDataset,collate_fn
+    from ret_utils import load_model_memory
     from misc.training_state import schedule_contrastive,validate_resume
     # Follow train.py: parser defaults first, then YAML overrides. opts.json is historical
     # and intentionally does not contain every option added to the current source.
@@ -140,8 +141,7 @@ def smoke(args):
         validate_resume(vars(opt),cp['config']);model.load_state_dict(cp['model'],strict=True)
         print('CHECKPOINT_LOAD_PASS',cp.get('phase'),cp.get('next_epoch'),flush=True)
     else:print('Fresh training: random decoder; no pretrained caption checkpoint requested.',flush=True)
-    bank=load_clip_memory_bank(opt);bank['vid_sent_embeds']=torch.as_tensor(bank['vid_sent_embeds'],device=opt.device)
-    bank['clip_gt']=load_clip_gt(opt)
+    bank=load_model_memory(opt, caption_targets=True)
     dt=next(iter(DataLoader(ds,batch_size=1,num_workers=0,collate_fn=collate_fn)))
     dt={k:v.to(opt.device) if isinstance(v,torch.Tensor) else v for k,v in dt.items()}
     dt['video_target']=[{k:v.to(opt.device) if isinstance(v,torch.Tensor) else v for k,v in t.items()} for t in dt['video_target']]
@@ -164,7 +164,7 @@ def smoke(args):
         del output,loss,total
     model.zero_grad(set_to_none=True);model.eval()
     with torch.no_grad(),amp_context(opt):
-        output,loss=model(dt,criterion,contrastive,opt.transformer_input_type,bank,eval_mode=True)
+        output,loss=model(dt,criterion,contrastive,opt.transformer_input_type,bank if opt.able_ret else None,eval_mode=True)
     loader=DataLoader(ds,batch_size=1,num_workers=0,collate_fn=collate_fn)
     postprocessors['bbox'](output,dt['video_length'][:,1],loader,model,None)
     postprocessors['bbox'].forward_grounding(output,dt['video_length'][:,1],dt['video_target'])

@@ -14,8 +14,8 @@ import zipfile
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT),str(ROOT/'tools')]
 WORK=ROOT.parent
-TRAIN_PROFILES={'no-content':'no_content','no-pr':'no_pr','joint':'joint'}
-PARTS=('no-content','no-pr','quality','beta','joint')
+TRAIN_PROFILES={'no-content':'no_content','no-pr':'no_pr','no-bank':'no_bank','joint':'joint'}
+PARTS=('no-content','no-pr','no-bank','quality','beta','joint')
 
 
 def revision():return subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()
@@ -102,7 +102,7 @@ def worker(args):
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         drive=auth()
         state=dict(dataset=args.dataset,part=args.part,source_commit=revision(),status='RUNNING',
-                   caption_matching=True,mask_loss=0.,pid=os.getpid())
+                   caption_matching=True,mask_loss=0.,retrieval=args.part!='no-bank',pid=os.getpid())
         atomic_json(state_path,state)
         try:
             packages()  # Install the locked legacy dependencies before importing scipy/yaml/model helpers.
@@ -168,19 +168,20 @@ def export(args):
     inputs=[(WORK/'results'/args.dataset/'quality/summary.tsv',None),
             (WORK/'results'/args.dataset/'beta/summary.tsv','beta'),
             (WORK/'train_no_content/frozen_quality/runs'/args.dataset/'evaluation/summary.tsv','no-content'),
-            (WORK/'train_no_pr/frozen_quality/runs'/args.dataset/'evaluation/summary.tsv','no-pr')]
+            (WORK/'train_no_pr/frozen_quality/runs'/args.dataset/'evaluation/summary.tsv','no-pr'),
+            (WORK/'train_no_bank/frozen_quality/runs'/args.dataset/'evaluation/summary.tsv','no-bank')]
     epochs=15 if args.dataset=='yc2' else 6
     inputs.append((WORK/'train_joint/runs'/f'{args.dataset}_loo_joint_e{epochs}_b1'/'joint_evaluation/summary.tsv','joint'))
     for path,part in inputs:
         if not path.is_file():continue
         for row in csv.DictReader(path.open(encoding='utf-8-sig'),delimiter='\t'):
-            if part in ('no-content','no-pr'):
+            if part in ('no-content','no-pr','no-bank'):
                 if row['method']!='reranker_softnms':continue
-                row['method']='w_o_content' if part=='no-content' else 'w_o_pr'
+                row['method']={'no-content':'w_o_content','no-pr':'w_o_pr','no-bank':'w_o_bank'}[part]
             if part=='joint':row['method']='Joint'
             row.update(dataset=args.dataset,caption_matching=True,proposal_reweighting=part!='no-pr',
                        content_conditioned=part not in ('no-content','no-pr'),
-                       quality_enabled=row['method']!='w_o_quality',mask_loss=0.,
+                       retrieval=part!='no-bank',quality_enabled=row['method']!='w_o_quality',mask_loss=0.,
                        regime='joint' if part=='joint' else 'two-stage')
             combined.append(row)
     if combined:
@@ -205,7 +206,7 @@ def export(args):
         for name in subprocess.check_output(['git','ls-files'],cwd=ROOT,text=True).splitlines():
             if Path(name).suffix in {'.py','.sh','.md','.json'}:z.write(ROOT/name,'source/'+name)
         z.writestr('EXPERIMENTS.json',json.dumps(dict(dataset=args.dataset,source_commit=revision(),caption_matching=True,
-                 auxiliary_mask_loss=False,variants=['Full','w/o Content','w/o PR','w/o Quality','beta grid','Joint'],
+                 auxiliary_mask_loss=False,variants=['Full','w/o Content','w/o PR','w/o Bank','w/o Quality','beta grid','Joint'],
                  training_checkpoint_weights_included=False)))
     drive=auth();remote=f'analysis/prawn_loo/{args.dataset}/exports/{target.name}'
     drive.call('copyto',str(target),drive.path(remote),quiet=True)

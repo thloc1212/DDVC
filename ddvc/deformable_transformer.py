@@ -366,17 +366,20 @@ class DeformableTransformerDecoder(nn.Module):
         intermediate_reference_points = []
         bs = tgt.shape[0]
         for lid, layer in enumerate(self.layers):
+            text_reference_points_input = None
             if reference_points.shape[-1] == 2:
                 reference_points_input = reference_points[:, :, None] \
                                          * torch.stack([src_valid_ratios, src_valid_ratios], -1)[:, None]
 
-                text_reference_points_input = reference_points[:, :, None] \
-                                         * torch.stack([txt_valid_ratios, txt_valid_ratios], -1)[:, None]
+                if text_feat is not None:
+                    text_reference_points_input = reference_points[:, :, None] \
+                                             * torch.stack([txt_valid_ratios, txt_valid_ratios], -1)[:, None]
 
             else:
                 assert reference_points.shape[-1] == 1
                 reference_points_input = reference_points[:, :, None] * src_valid_ratios[:, None, :, None]
-                text_reference_points_input = reference_points[:, :, None] * txt_valid_ratios[:, None, :, None]
+                if text_feat is not None:
+                    text_reference_points_input = reference_points[:, :, None] * txt_valid_ratios[:, None, :, None]
 
             output = layer(output, query_pos, reference_points_input, src, src_temporal_shapes, src_level_start_index,
                            src_padding_mask, query_padding_mask,text_feat,txt_temporal_shapes, txt_level_start_index,txt_mask_flatten,text_reference_points_input)

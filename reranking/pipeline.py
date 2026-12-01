@@ -103,7 +103,8 @@ class Workflow:
         if not torch.cuda.is_available():raise RuntimeError('Candidate extraction requires the working C1 GPU environment')
         os.chdir(self.base/'source')
         from opts import parse_opts
-        from train import build,PropSeqDataset,collate_fn,load_clip_memory_bank,load_clip_gt
+        from train import build,PropSeqDataset,collate_fn
+        from ret_utils import load_model_memory
         from misc.runtime_perf import configure_runtime
         from misc.training_state import schedule_contrastive
         opt=parse_opts(['--cfg_path',str(self.config_path)],write_options=False)
@@ -121,8 +122,7 @@ class Workflow:
         model.to(opt.device).eval()
         for p in model.parameters():p.requires_grad_(False)
         schedule_contrastive(criterion.weight_dict,self.epoch,opt.cl_schedule_time,opt.cl_schedule_val,False)
-        bank=load_clip_memory_bank(opt);bank['vid_sent_embeds']=torch.as_tensor(bank['vid_sent_embeds'],device=opt.device)
-        bank['clip_gt']=load_clip_gt(opt)
+        bank=load_model_memory(opt, caption_targets=opt.able_ret)
         def infer(ds,index):
             np.random.seed(TRAINING_SEED+index);item=ds[index]
             dt=collate_fn([item]);dt={k:v.to(opt.device) if isinstance(v,torch.Tensor) else v for k,v in dt.items()}

@@ -31,7 +31,7 @@ from misc.utils import print_alert_message, build_floder, create_logger, backup_
 from data.video_dataset import PropSeqDataset, collate_fn
 from ddvc.ddvc_ret_encdec_clip_capQ import build
 from collections import OrderedDict
-from ret_utils import load_clip_memory_bank, load_clip_gt
+from ret_utils import load_model_memory
 from misc.training_state import (atomic_save, capture_rng, restore_rng, snapshot,
                                  schedule_contrastive, validate_resume)
 from misc.runtime_perf import amp_context,configure_runtime,vram_metrics,append_performance
@@ -173,13 +173,7 @@ def train(opt):
     logger.info('loss weights: {}'.format(weight_dict.values()))
 
     #####
-    if opt.able_ret:
-        memory_bank=load_clip_memory_bank(opt)
-        clip_gt=load_clip_gt(opt)
-        memory_bank['vid_sent_embeds']=torch.tensor(memory_bank['vid_sent_embeds']).to('cuda')
-        memory_bank["clip_gt"]=clip_gt
-    else:
-        memory_bank=None        
+    memory_bank = load_model_memory(opt, caption_targets=True)
     
     if model_pth is not None:
         restore_rng(model_pth['rng'])
@@ -330,7 +324,8 @@ def train(opt):
             else:
                 infer_mode=False
             infer_mode=True
-            eval_score, eval_loss = evaluate(model,memory_bank, criterion,contrastive_criterion, postprocessors, val_loader, result_json_path, logger=logger, alpha=opt.ec_alpha, device=opt.device, debug=opt.debug,infer_mode=infer_mode)
+            eval_memory = memory_bank if opt.able_ret else None
+            eval_score, eval_loss = evaluate(model,eval_memory, criterion,contrastive_criterion, postprocessors, val_loader, result_json_path, logger=logger, alpha=opt.ec_alpha, device=opt.device, debug=opt.debug,infer_mode=infer_mode)
             if opt.caption_decoder_type == 'none':
                 current_score = 2./(1./eval_score['Precision'] + 1./eval_score['Recall'])
             else:

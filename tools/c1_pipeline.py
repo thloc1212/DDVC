@@ -165,10 +165,12 @@ def prepare(args):
     if len(base['visual_feature_folder'])!=1:raise ValueError('Expected one CLIP features file')
     feature=data/'features/clipvitl14.pth';stage_file(base['visual_feature_folder'][0],feature)
     cfg['visual_feature_folder']=[str(feature)]
-    for folder in {cfg['bank_folder'],'clip'}:
+    for folder in {cfg['bank_folder'],'clip'} if cfg['able_ret'] else {'clip'}:
         bank=Path(base['bank_path'])/args.dataset/folder
         if not bank.is_dir():raise FileNotFoundError(bank)
-        for original in bank.glob('*.npy'):stage_file(original,target/'bank'/args.dataset/folder/original.name)
+        files = (bank.glob('*.npy') if cfg['able_ret'] else
+                 (bank/f'{args.dataset}_{suffix}.npy' for suffix in ('scene_sentences', 'clip_token_embeds')))
+        for original in files:stage_file(original,target/'bank'/args.dataset/folder/original.name)
     cfg['bank_path']=str(target/'bank')
     from reranking.core import fit_idf
     annotations=json.loads(Path(cfg['train_caption_file']).read_text(encoding='utf8'))
@@ -214,7 +216,7 @@ def check(path, require_features=True):
     invariants=dict(seed=777,batch_size=1,gradient_accumulation_steps=1,precision='fp32',allow_tf32=False,
                     lr=5e-5,weight_decay=1e-4,epoch=epochs(ds),num_queries=50 if ds=='yc2' else 10,
                     gt_proposal_sample_num=10,max_eseq_length=20,count_loss_coef=.5,
-                    able_ret=True,aux_loss=True,learning_rate_decay_start=8,
+                    able_ret=cfg.get('prawn_ablation_variant')!='no_bank',aux_loss=True,learning_rate_decay_start=8,
                     learning_rate_decay_every=3,learning_rate_decay_rate=.5)
     for key,value in invariants.items():
         if cfg.get(key)!=value:raise ValueError('C1 training recipe changed: '+key)
@@ -229,15 +231,16 @@ def check(path, require_features=True):
     if len(words)!=cfg['vocab_size']:raise ValueError('Vocabulary mismatch')
     refs=[json.loads(Path(p).read_text(encoding='utf8')) for p in cfg['gt_file_for_eval']]
     if set().union(*(set(r) for r in refs))!=set(val):raise ValueError('Reference/loader IDs differ')
-    for folder in {cfg['bank_folder'],'clip'}:
-        for suffix in ('scene_sentences','clip_token_embeds','scene_videoID'):
+    for folder in {cfg['bank_folder'],'clip'} if cfg['able_ret'] else {'clip'}:
+        suffixes = ('scene_sentences', 'clip_token_embeds', 'scene_videoID') if cfg['able_ret'] else ('scene_sentences', 'clip_token_embeds')
+        for suffix in suffixes:
             if not (Path(cfg['bank_path'])/ds/folder/f'{ds}_{suffix}.npy').is_file():raise FileNotFoundError('CLIP bank incomplete')
     if require_features:
         for p in cfg['visual_feature_folder']:
             if not Path(p).is_file():raise FileNotFoundError(p)
     print('PRAWN_CAPTION_MATCH_OK',ds,len(train),'train',len(val),'val;',cfg['epoch'],
           'epochs; mask loss 0; Soft-NMS only; matching lambda',cfg['caption_match_weight'],
-          'warmup 2 ramp 2; final layer only',flush=True)
+          'warmup 2 ramp 2; final layer only; retrieval',cfg['able_ret'],flush=True)
     return cfg
 
 

@@ -20,9 +20,19 @@ def main():
     def build(opt):
         model,criterion,contrastive,postprocessors=original_build(opt)
         original_forward=model.forward
+        if not opt.able_ret:
+            def unexpected_retrieval(*args, **kwargs):
+                raise RuntimeError('No-bank smoke called window retrieval')
+            model.window_ret=unexpected_retrieval
         def forward(dt,*positional,**kwargs):
             # Only the smoke input's epoch changes. Checkpoint config is untouched.
             dt['matching_epoch']=opt.caption_match_warmup_epochs+opt.caption_match_ramp_epochs-1
+            if not opt.able_ret:
+                memory = positional[3]  # criterion, contrastive criterion, input type, memory
+                if model.training and (not memory or set(memory) != {'clip_gt'}):
+                    raise RuntimeError('No-bank training requires only labeled caption targets')
+                if not model.training and memory is not None:
+                    raise RuntimeError('No-bank inference must run without a memory bank')
             result=original_forward(dt,*positional,**kwargs)
             if model.training and opt.caption_match_enabled and opt.caption_match_weight>0:
                 stats=getattr(criterion.matcher,'caption_match_stats',None)

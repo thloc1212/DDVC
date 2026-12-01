@@ -1,7 +1,7 @@
 """One-factor ablation profiles. Caption-aware matching is never disabled."""
 import os
 
-VARIANTS = ('full', 'no_content', 'no_pr', 'joint')
+VARIANTS = ('full', 'no_content', 'no_pr', 'no_bank', 'joint')
 
 
 def variant():
@@ -29,6 +29,8 @@ def configure(cfg):
     cfg.update(prawn_ablation_variant=v, learned_proposal_mask=v != 'no_pr',
                proposal_mask_content_conditioned=v not in ('no_content', 'no_pr'),
                online_quality=v == 'joint')
+    if v == 'no_bank':
+        cfg['able_ret'] = False
     if v == 'joint':
         cfg.update(quality_gradient_mode='joint', quality_loss_coef=.1, quality_head_lr=.001,
                    quality_generation_chunk=4, quality_annotation_file=cfg['train_caption_file'])
@@ -43,6 +45,10 @@ def validate(cfg):
         raise ValueError('Proposal reweighting differs from ablation profile')
     if cfg.get('proposal_mask_content_conditioned') is not (v not in ('no_content', 'no_pr')):
         raise ValueError('Content flag differs from ablation profile')
+    if v == 'no_bank' and (cfg.get('able_ret') is not False
+                           or cfg.get('combined_encoder')
+                           or cfg.get('text_crossAttn') is not True):
+        raise ValueError('No-bank profile requires the two decoder streams and no retrieval')
     if cfg.get('proposal_mask_loss_coef') != 0.:
         raise ValueError('Auxiliary mask loss must stay OFF')
     if not cfg.get('caption_match_enabled') or cfg.get('caption_match_weight') != .5:

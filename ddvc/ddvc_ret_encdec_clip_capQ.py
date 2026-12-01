@@ -553,7 +553,7 @@ class CM2(nn.Module):
     
     def forward(self, dt, criterion,  contrastive_criterion,transformer_input_type, memory_bank, eval_mode=False,save_mode=False,sent_embedder=None,gt_bank=None):
         global clip_gt
-        clip_gt=memory_bank["clip_gt"]
+        clip_gt = memory_bank.get('clip_gt') if memory_bank is not None else None
         # N is batch , L is sequence length ( 100 fixed? for specific exam? ), C is hidden dim
         # Memory is encoded-feature vector ( b, 188, 512 ) --> Is the 188 same with infer time?
         vf = dt['video_tensor']  # (N, L, C) 
@@ -568,7 +568,9 @@ class CM2(nn.Module):
         # text_embed=self.clip_model.encode_text(gt_text_token)
         text_embed=None
         
-        if self.opt.sim_match=="window_cos":
+        text_feat = txt_temporal_shapes = txt_level_start_index = txt_valid_ratios = txt_mask_flatten = None
+        retrieved_embed = None
+        if self.retrieval and self.opt.sim_match=="window_cos":
             # print(self.window_ret(dt,memory_bank,eval_mode,sent_embedder,text_embed,gt_bank=gt_bank))
             # ret_src,ret_mask,ret_pos,retrieved_embed = self.window_ret(dt,memory_bank,eval_mode,sent_embedder,text_embed,gt_bank=gt_bank)
             if self.opt.ret_encoder!='multiscale_project':
@@ -598,36 +600,24 @@ class CM2(nn.Module):
             memory = self.transformer.forward_encoder(src_flatten, temporal_shapes, level_start_index, valid_ratios,
                                                     lvl_pos_embed_flatten, mask_flatten)
             
-            if self.opt.ret_encoder!='multiscale_project':
-                text_srcs=[]
-                text_masks=[]
-                text_pos=[]
-                text_feat_len = ret_src.shape[2]
-                for i in range(self.opt.num_feature_levels):
-                    text_srcs.append(ret_src)
-                    text_masks.append(ret_mask)
-                    text_pos.append(ret_pos)
+            if self.retrieval:
+                if self.opt.ret_encoder != 'multiscale_project':
+                    levels = self.opt.num_feature_levels
+                    text_srcs, text_masks, text_pos = [ret_src] * levels, [ret_mask] * levels, [ret_pos] * levels
+                    prepare_text = self.transformer.prepare_encoder_inputs
+                else:
+                    prepare_text = self.transformer.prepare_text_encoder_inputs
+                (txt_src_flatten, txt_temporal_shapes, txt_level_start_index, txt_valid_ratios,
+                 txt_lvl_pos_embed_flatten, txt_mask_flatten) = prepare_text(text_srcs, text_masks, text_pos)
+                text_feat = self.transformer.forward_encoder_text(
+                    txt_src_flatten, txt_temporal_shapes, txt_level_start_index, txt_valid_ratios,
+                    txt_lvl_pos_embed_flatten, txt_mask_flatten)
 
-            #text encoder
-            if self.opt.ret_encoder!='multiscale_project':
-                txt_src_flatten, txt_temporal_shapes, txt_level_start_index, txt_valid_ratios, txt_lvl_pos_embed_flatten, txt_mask_flatten = self.transformer.prepare_encoder_inputs(
-                text_srcs,text_masks,text_pos)
-            else:
-                txt_src_flatten, txt_temporal_shapes, txt_level_start_index, txt_valid_ratios, txt_lvl_pos_embed_flatten, txt_mask_flatten = self.transformer.prepare_text_encoder_inputs(
-                    text_srcs,text_masks,text_pos)
-            text_feat = self.transformer.forward_encoder_text(txt_src_flatten, txt_temporal_shapes, txt_level_start_index, txt_valid_ratios,
-                                                    txt_lvl_pos_embed_flatten, txt_mask_flatten)
-            
-            # if self.opt.ret_encoder!='multiscale_project' or self.opt.ret_encoder!='ideal_subtitle':
-            #     text_feat = text_feat[:,:text_feat_len]
-            
-            
-            if not self.opt.text_crossAttn:
-                result_feat=text_feat.repeat(1,memory.shape[1]//text_feat.shape[1],1)
-                if memory.shape[1]//text_feat.shape[1] != 0:
-                    result_feat= torch.cat((result_feat,text_feat[:,:memory.shape[1]%text_feat.shape[1]]),dim=1)
-                    result_feat = torch.cat((result_feat,memory),dim=2)                  
-                    memory=self.text_feat_proj(result_feat)
+                if not self.opt.text_crossAttn:
+                    repetitions, remainder = divmod(memory.shape[1], text_feat.shape[1])
+                    if repetitions:
+                        result_feat = torch.cat((text_feat.repeat(1, repetitions, 1), text_feat[:, :remainder]), dim=1)
+                        memory = self.text_feat_proj(torch.cat((result_feat, memory), dim=2))
                     
         if not save_mode:
             two_stage, disable_iterative_refine, proposals, proposals_mask = decide_two_stage(transformer_input_type,
@@ -676,7 +666,8 @@ class CM2(nn.Module):
                                                                         level_start_index, valid_ratios, query_embed,
                                                                         mask_flatten, proposals_mask, disable_iterative_refine)
             text_embed=[[text_embed],[text_embed]]
-            retrieved_embed=retrieved_embed.unsqueeze(0).repeat(2,1,1,1)
+            if retrieved_embed is not None:
+                retrieved_embed = retrieved_embed.unsqueeze(0).repeat(2, 1, 1, 1)
             
             others = {'memory': memory,
                     'mask_flatten': mask_flatten,

@@ -25,13 +25,18 @@ class AblationTests(unittest.TestCase):
             source=dict(dataset=ds,bank_type=[ds],train_caption_file='/data/train.json')
             with patch.dict(os.environ,PRAWN_ABLATION_VARIANT='full'):
                 full=c1_pipeline.make_config(source,Path('/work'),ds)
-            for v in ('no_content','joint'):
+            for v in ('no_content','no_bank','joint'):
                 with patch.dict(os.environ,PRAWN_ABLATION_VARIANT=v):
                     cfg=c1_pipeline.make_config(source,Path('/work'),ds)
                     validate(cfg)
                     self.assertIn('loo_'+v,cfg['id'])
                 allowed={'id','exp_name','prawn_ablation_variant','online_quality','proposal_mask_content_conditioned',
                          'quality_gradient_mode','quality_loss_coef','quality_head_lr','quality_generation_chunk','quality_annotation_file'}
+                if v == 'no_bank':
+                    self.assertIs(cfg['able_ret'],False)
+                    self.assertTrue(cfg['text_crossAttn'])
+                    with self.assertRaises(ValueError):validate(dict(cfg,able_ret=True))
+                    allowed.add('able_ret')
                 self.assertEqual({k:x for k,x in full.items() if k not in allowed},
                                  {k:x for k,x in cfg.items() if k not in allowed})
                 self.assertTrue(cfg['caption_match_enabled']);self.assertEqual(cfg['caption_match_weight'],.5)
@@ -55,13 +60,24 @@ class AblationTests(unittest.TestCase):
 
     def test_namespaces_and_names_do_not_collide_with_full(self):
         values=[]
-        for v in ('full','no_content','joint'):
+        for v in ('full','no_content','joint','no_bank'):
             with patch.dict(os.environ,PRAWN_ABLATION_VARIANT=v):
                 values.append((namespace('generator'),namespace('quality'),run_name('anet')))
-        self.assertEqual(len(set(values)),3)
+        self.assertEqual(len(set(values)),4)
         self.assertEqual(values[0][0],'prawn_caption_match_generator')
         self.assertIn('prawn_loo_no_content',values[1][0])
         self.assertIn('prawn_loo_joint',values[2][0])
+        self.assertIn('prawn_loo_no_bank',values[3][0])
+
+    def test_no_bank_loads_only_training_targets(self):
+        import ret_utils
+        with patch.object(ret_utils,'load_clip_memory_bank',side_effect=AssertionError('retrieval invoked')), \
+             patch.object(ret_utils,'load_clip_gt',return_value={'train caption':'target'}) as targets:
+            options=SimpleNamespace(able_ret=False)
+            self.assertIsNone(ret_utils.load_model_memory(options))
+            targets.assert_not_called()
+            self.assertEqual(ret_utils.load_model_memory(options,caption_targets=True),
+                             {'clip_gt':{'train caption':'target'}})
 
     def test_fixed_selection_keeps_query_pool_captions_timestamps_and_counter(self):
         rows=[dict(query_id=i,timestamp=[float(i),float(i+3)],sentence='cut onion',proposal_score=.7-i*.1,

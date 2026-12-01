@@ -47,8 +47,20 @@ def load_clip_gt(args):
             
             text_sentence = np.load(os.path.join(rag,bank_type+"_scene_sentences.npy"))
             text_embed = np.load(os.path.join(rag,bank_type+"_clip_token_embeds.npy"))
-            scene_videoID = np.load(os.path.join(rag,bank_type+"_scene_videoID.npy"))
         
         gt_clip_emb=dict(zip(map(lambda x:str(x),text_sentence),torch.tensor(text_embed).to('cuda')))
     return gt_clip_emb
+
+
+def load_model_memory(opt, caption_targets=False):
+    """Load retrieval context and labeled caption targets independently."""
+    if not opt.able_ret and not caption_targets:
+        return None
+    memory = {}
+    if opt.able_ret:
+        memory = load_clip_memory_bank(opt)
+        memory['vid_sent_embeds'] = torch.as_tensor(memory['vid_sent_embeds'], device=opt.device)
+    if caption_targets:
+        memory['clip_gt'] = load_clip_gt(opt)
+    return memory
 

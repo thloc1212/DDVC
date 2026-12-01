@@ -53,7 +53,8 @@ def run(args):
     import fcntl,torch
     import c1_pipeline as pipeline
     from opts import parse_opts
-    from train import build,PropSeqDataset,collate_fn,load_clip_memory_bank,load_clip_gt
+    from train import build,PropSeqDataset,collate_fn
+    from ret_utils import load_model_memory
     from misc.runtime_perf import configure_runtime,amp_context
     from misc.training_state import schedule_contrastive
     from scipy.optimize import linear_sum_assignment
@@ -79,8 +80,7 @@ def run(args):
         model.load_state_dict(cp['model'],strict=True);del cp
         model.to(opt.device);model.eval()
         schedule_contrastive(criterion.weight_dict,info['best']['epoch'],opt.cl_schedule_time,opt.cl_schedule_val,False)
-        bank=load_clip_memory_bank(opt);bank['vid_sent_embeds']=torch.as_tensor(bank['vid_sent_embeds'],device=opt.device)
-        bank['clip_gt']=load_clip_gt(opt)
+        bank=load_model_memory(opt, caption_targets=opt.able_ret)
         loader=SimpleNamespace(dataset=ds)
         output_folder=run_folder/'diagnostics/visual_probe';output_folder.mkdir(parents=True,exist_ok=True)
         order=np.random.default_rng(777).permutation(len(ds));records=[];summaries=[]
