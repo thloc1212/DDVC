@@ -19,7 +19,7 @@ def check_recipe():
         cfg=c1_pipeline.make_config({},ROOT.parent,ds)
         validate_method(cfg);validate_training_method(cfg)
         assert cfg['learned_proposal_mask'] is False and cfg['proposal_mask_loss_coef']==0
-        assert cfg['epoch']==(15 if ds=='yc2' else 6)
+        assert cfg['epoch']==15
         assert cfg['num_queries']==(50 if ds=='yc2' else 10)
         assert not cfg.get('online_quality',False)
         assert cfg['id']==f'{ds}_baseline_e{cfg["epoch"]}_b1'
@@ -36,7 +36,7 @@ def check_recipe():
     assert c1_rclone.RUN_VARIANT=='baseline_quality'
     assert c1_rclone.run_namespace()=='ddvc_baseline'
     assert RERANK_NAMESPACE=='ddvc_baseline_rerank'
-    assert c1_rclone.run_name('anet')=='anet_baseline_e6_b1'
+    assert c1_rclone.run_name('anet')=='anet_baseline_e15_b1'
     print('PASS baseline recipes, full-split staging, no retired modules, independent Drive namespaces')
 
 

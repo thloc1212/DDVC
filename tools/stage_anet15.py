@@ -5,6 +5,7 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -22,6 +23,7 @@ PARENT_SOURCE = "8fa01529ac88ca14fc083e4c48acd2b374ca6261"
 OLD_RUN = "anet_baseline_e6_b1"
 EXPECTED_PARENT = "20261204T091742Z_5635cdb064d6"
 OLD_WORK = "/marimo/MAPS_Table5_anet/ddvc_ra"
+SETUP_FIX_PARENT = "c56765e85895b85cf9f0c87203c5e805030db21d"
 
 
 def copy_candidate_files(drive, parent, stage):
@@ -96,8 +98,11 @@ def stage_extension(parent):
     if state_path.is_file():
         state = json.loads(state_path.read_text(encoding="utf-8"))
         receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
-        if receipt["parent_run_id"] != parent or state["source_commit"] != backup.revision():
+        if receipt["parent_run_id"] != parent:
             raise ValueError("Existing work directory belongs to a different run")
+        revision = backup.revision()
+        if state["source_commit"] != revision:
+            adopt_setup_fix(state_path, state, receipt, work / "runs" / name, revision)
         print("ALREADY_STAGED", state["run_id"], state["status"], flush=True)
         return
     dest_prepared, dest_run = work / "prepared" / name, work / "runs" / name
@@ -148,6 +153,24 @@ def stage_extension(parent):
         run_id=run_id, work=str(work), remote="kltnbackup", root="KLTNRUNS",
         variant="baseline_quality", status="RESTORED"))
     print("ANET15_STAGED", run_id, "parent", parent, "resume epoch 7/15", flush=True)
+
+
+def adopt_setup_fix(state_path, state, receipt, run, revision):
+    """Continue the staged run after the ANET smoke-test-only repair."""
+    if (state["source_commit"] != SETUP_FIX_PARENT
+            or state["status"] != "FAILED_CHECKPOINT_BACKED_UP"
+            or backup.alive(state.get("worker_pid"))):
+        raise ValueError("Existing work directory belongs to a different source or active run")
+    changes = subprocess.check_output(
+        ["git", "diff", "--name-only", SETUP_FIX_PARENT, revision], cwd=ROOT, text=True
+    ).splitlines()
+    if set(changes) != {"smoke_test_baseline_quality.py", "tools/stage_anet15.py"}:
+        raise ValueError("Unexpected source changes for setup retry")
+    if backup.digest(run / "model-last.pth") != receipt["parent_checkpoint_sha256"]:
+        raise ValueError("Staged checkpoint no longer matches the epoch-6 parent")
+    state.update(source_commit=revision, setup_retry_from=SETUP_FIX_PARENT, status="RESTORED")
+    backup.write_json(state_path, state)
+    print("ANET15_SETUP_FIX_ADOPTED", state["run_id"], flush=True)
 
 
 if __name__ == "__main__":
