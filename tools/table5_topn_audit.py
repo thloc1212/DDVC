@@ -10,6 +10,9 @@ from pathlib import Path, PurePosixPath
 import re
 import sys
 
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "tools"), str(ROOT)]
+
 from prawn_results_viewer import Store
 from c1_rclone import Drive
 
