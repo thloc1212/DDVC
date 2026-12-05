@@ -9,7 +9,7 @@ COMMAND=${1:-help}
 DATASET=${2:-yc2}
 case "$DATASET" in yc2) EPOCHS=15;; anet) EPOCHS=6;; *) echo 'Dataset must be yc2 or anet'; exit 2;; esac
 RUN=${DATASET}_c1_e${EPOCHS}_b1
-if [[ ${DDVC_RUN_VARIANT:-} == baseline_quality ]]; then RUN=${DATASET}_baseline_e${EPOCHS}_b1; fi
+if [[ ${DDVC_RUN_VARIANT:-} == baseline_quality ]]; then RUN=${DATASET}_baseline_e15_b1; fi
 export CUDA_VISIBLE_DEVICES=${DDVC_GPU:-0} TOKENIZERS_PARALLELISM=false PYTHONUNBUFFERED=1 MPLBACKEND=Agg LC_ALL=C LANG=C
 export PYTHONPATH="$REPO/tools:$REPO:$REPO/ddvc/ops${PYTHONPATH:+:$PYTHONPATH}"
 export HF_HOME=${DDVC_HF_HOME:-$WORK/hf-cache}

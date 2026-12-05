@@ -33,7 +33,7 @@ from ddvc.ddvc_ret_encdec_clip_capQ import build
 from collections import OrderedDict
 from ret_utils import load_clip_memory_bank, load_clip_gt
 from misc.training_state import (atomic_save, capture_rng, restore_rng, snapshot,
-                                 schedule_contrastive, validate_resume)
+                                 schedule_contrastive, validate_resume, extends_anet_budget)
 from misc.runtime_perf import amp_context,configure_runtime,vram_metrics,append_performance
 from misc.nonfinite_diagnostics import report_nonfinite_loss
 from misc.gradient_guard import clip_gradients_or_fail
@@ -74,6 +74,7 @@ def train(opt):
 
     model_pth = None
     resume_pending_validation = False
+    extending_budget = False
     if opt.start_from:
         opt.pretrain = False
         filename = 'model-best.pth' if opt.start_from_mode == 'best' else 'model-last.pth'
@@ -83,6 +84,13 @@ def train(opt):
             raise ValueError('Legacy checkpoint lacks a consistent scheduler/RNG boundary. Use a new run or an explicit migration; do not silently resume it.')
         validate_resume(vars(opt), model_pth['config'])
         saved_info = model_pth['info']
+        extending_budget = extends_anet_budget(vars(opt), model_pth['config'])
+        if extending_budget:
+            if model_pth['phase'] != 'epoch_complete' or model_pth['next_epoch'] != 6:
+                raise ValueError('The 15-epoch extension requires the completed epoch-6 checkpoint.')
+            best = saved_info['best']
+            best['result_json_path'] = os.path.join(
+                save_folder, 'prediction', os.path.basename(best['result_json_path']))
         resume_pending_validation = model_pth['phase'] == 'validation_pending'
         logger.info('Restore checkpoint phase %s, next epoch %s', model_pth['phase'], model_pth['next_epoch'])
 
@@ -156,7 +164,14 @@ def train(opt):
     cl_schedule_time, cl_schedule_val = opt.cl_schedule_time, opt.cl_schedule_val
     if model_pth is not None:
         optimizer.load_state_dict(model_pth['optimizer'])
-        lr_scheduler.load_state_dict(model_pth['scheduler'])
+        scheduler_state = model_pth['scheduler']
+        if extending_budget:
+            # The original six-epoch budget ended before any scheduled LR decay.
+            if scheduler_state['milestones'] or any(m <= scheduler_state['last_epoch'] for m in milestone):
+                raise ValueError('Cannot add milestones that would alter the preceding LR history.')
+            scheduler_state = dict(scheduler_state, milestones=lr_scheduler.milestones)
+            logger.info('ANET extension uses 15-epoch LR milestones %s', milestone)
+        lr_scheduler.load_state_dict(scheduler_state)
     opt.current_lr = optimizer.param_groups[0]['lr']
 
     # print the args for debugging

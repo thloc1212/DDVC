@@ -61,7 +61,7 @@ def revision():
 
 
 def run_name(dataset):
-    return dataset + ('_baseline_e' if BASELINE else '_c1_e') + ('15' if dataset == 'yc2' else '6') + '_b1'
+    return dataset + ('_baseline_e' if BASELINE else '_c1_e') + ('15' if dataset == 'yc2' or BASELINE else '6') + '_b1'
 
 
 def session_path(dataset):

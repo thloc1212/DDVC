@@ -44,7 +44,7 @@ def dump(path, value):
 
 
 def epochs(dataset):
-    return 15 if dataset=='yc2' else 6
+    return 15 if dataset=='yc2' or BASELINE else 6
 
 
 def run_name(dataset):

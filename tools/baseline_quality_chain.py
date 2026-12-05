@@ -35,7 +35,7 @@ def prepare_setup_retry(dataset,current):
         raise ValueError('Setup retry dataset/work/variant mismatch')
     if state.get('source_commit') not in {current,*SETUP_FIX_SOURCES}:
         raise ValueError('Setup retry source is not an approved setup-only fix')
-    name=f'{dataset}_baseline_e{15 if dataset=="yc2" else 6}_b1'
+    name=f'{dataset}_baseline_e15_b1'
     if (state.get('status')!='FAILED_BACKUP_PENDING' or (WORK/'runs'/name).exists()
             or (WORK/'frozen_quality/provenance'/('rerank_'+dataset+'.json')).exists()):
         raise ValueError('Setup/data retry requires a failed worker and no training run or reranker. Existing training is preserved.')

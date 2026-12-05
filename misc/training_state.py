@@ -78,6 +78,16 @@ def snapshot(model, optimizer, scheduler, epoch, iteration, info, config, phase,
                 info=plain_metadata(info), config=plain_metadata(config))
 
 
+def extends_anet_budget(config, previous):
+    return (
+        config.get('anet_epoch_extension_from') == 6
+        and config.get('epoch') == 15
+        and previous.get('epoch') == 6
+        and config.get('dataset') == previous.get('dataset') == 'anet'
+        and config.get('experiment_recipe') == previous.get('experiment_recipe') == 'stable_global_baseline'
+    )
+
+
 def validate_resume(config, previous):
     from misc.c1_recipe import validate_training_method as validate_method
     validate_method(config)
@@ -104,5 +114,7 @@ def validate_resume(config, previous):
             'bbox_loss_coef', 'count_loss_coef', 'caption_loss_coef', 'loss_caption_cl',
             'contrastive_loss_coef', 'caption_cost_chunk_size')
     changed = [k for k in keys if k in previous and config.get(k) != previous[k]]
+    if 'epoch' in changed and extends_anet_budget(config, previous):
+        changed.remove('epoch')
     if changed:
         raise ValueError('Resume recipe differs for: ' + ', '.join(changed) + '. Start a new run instead.')
