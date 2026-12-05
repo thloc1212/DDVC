@@ -85,6 +85,7 @@ def extension_config(cfg, work, name):
 def stage_extension(parent):
     import torch
     from misc.training_state import validate_resume
+    from opts import parse_opts
 
     work = backup.WORK
     name = pipeline.run_name(DATASET)
@@ -119,7 +120,11 @@ def stage_extension(parent):
         manifest_path = prepared / "c1_manifest.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         cfg = extension_config(manifest["expected_config"], work, name)
-        validate_resume(cfg, checkpoint["config"])
+        config_path = prepared / "config.yml"
+        config_path.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
+        # Checkpoints store the parsed training options, including CLI defaults.
+        effective_config = vars(parse_opts(["--cfg_path", str(config_path)], write_options=False))
+        validate_resume(effective_config, checkpoint["config"])
         if checkpoint["scheduler"]["milestones"] or checkpoint["scheduler"]["last_epoch"] != 6:
             raise ValueError("Unexpected LR scheduler state at the epoch-6 boundary")
         del checkpoint
@@ -129,7 +134,6 @@ def stage_extension(parent):
         manifest.update(source_commit=backup.revision(), expected_config=cfg,
                         note="DDVC + RA extended from the verified epoch-6 checkpoint to 15 epochs.")
         manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-        (prepared / "config.yml").write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
 
         for source, target in ((prepared, dest_prepared), (run, dest_run)):
             target.parent.mkdir(parents=True, exist_ok=True)
