@@ -13,7 +13,7 @@ baseline="$WORK/ddvc_ra/source"
 upstream="$WORK/ddvc_official/source"
 
 usage() {
-    echo 'Usage: table5.sh {auth|baseline|baseline-logs|baseline-status|baseline-resume|baseline-quality-resume|no-pr|no-pr-logs|full|full-logs|table|sync|official-source} {yc2|anet}'
+    echo 'Usage: table5.sh {auth|baseline|baseline-logs|baseline-status|baseline-resume|baseline-quality-resume|no-pr|no-pr-logs|full|full-logs|table|sync|official-source|audit-topn} {yc2|anet}'
 }
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then usage; exit; fi
 if [[ $# -lt 2 ]]; then usage >&2; exit 2; fi
@@ -52,6 +52,16 @@ case "$action" in
     full) exec bash "$ROOT/tools/prawn_ablation.sh" quality "$dataset";;
     full-logs) exec bash "$ROOT/tools/prawn_ablation.sh" logs "$dataset" --part quality;;
     table) exec "$PY" "$ROOT/tools/table5_report.py" "$dataset" --work "$WORK";;
+    audit-topn)
+        bash "$ROOT/tools/prawn_ablation.sh" auth "$dataset"
+        checkout "$baseline" "$FORK" "$BASELINE_REF" "$BASELINE_SHA"
+        "$PY" -c 'import numpy, scipy, tqdm' ||
+            uv pip install --python "$PY" numpy scipy tqdm
+        "$PY" "$baseline/tools/molab_pipeline.py" java --target "$WORK/tools/java"
+        export PATH="$WORK/tools/java/bin:$PATH"
+        cd "$baseline"
+        exec "$PY" "$ROOT/tools/table5_topn_audit.py" "$dataset" --work "$WORK" \
+            --evaluator "$baseline" "$@";;
     sync)
         "$PY" "$ROOT/tools/table5_report.py" "$dataset" --work "$WORK"
         output="$WORK/results/$dataset/table5"
