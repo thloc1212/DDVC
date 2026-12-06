@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+DATASET=${1:?Usage: table5_followup.sh yc2|anet [reports|quality|a1|a6|all]}
+STAGE=${2:-all}
+case "$DATASET" in yc2|anet) ;; *) echo "Use yc2 or anet" >&2; exit 2;; esac
+case "$STAGE" in reports|quality|a1|a6|all) ;; *) echo "Unknown stage: $STAGE" >&2; exit 2;; esac
+
+REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+WORK=$(dirname "$REPO")
+PY=${DDVC_PYTHON:-/tmp/uv-venv/bin/python}
+export LC_ALL=C LANG=C PYTHONUNBUFFERED=1 TOKENIZERS_PARALLELISM=false
+export PATH="$WORK/tools/bin:$PATH"
+mkdir -p "$WORK/logs"
+exec 9>"$WORK/logs/$DATASET.lock"
+flock -n 9 || { echo "This dataset already has a follow-up job" >&2; exit 1; }
+
+"$PY" -c 'import torch'
+"$PY" -c 'import numpy, scipy, yaml' ||
+    uv pip install --python "$PY" numpy scipy PyYAML
+cd "$REPO"
+exec "$PY" -u "$REPO/tools/table5_followup.py" "$DATASET" "$STAGE"

@@ -79,14 +79,16 @@ class Store:
             self.listings[path] = sorted(x.rstrip('/') for x in listing.splitlines() if x.strip())
         return self.listings[path]
 
-    def snapshots(self, namespace, dataset):
+    def snapshots(self, namespace, dataset, *, run_id=None):
         parent = 'runs/' + namespace
         if namespace not in self.dirs('runs') or dataset not in self.dirs(parent):
             return []
         result = []
-        for run_id in reversed(self.dirs(parent + '/' + dataset)):
-            safe_path(run_id)
-            base = parent + '/' + dataset + '/' + run_id
+        for candidate in reversed(self.dirs(parent + '/' + dataset)):
+            if run_id is not None and candidate != run_id:
+                continue
+            safe_path(candidate)
+            base = parent + '/' + dataset + '/' + candidate
             if 'recovery' not in self.dirs(base):
                 continue
             for slot in self.dirs(base + '/recovery'):
@@ -97,7 +99,7 @@ class Store:
                 if 'READY.json' not in names:
                     continue
                 ready = self.drive.read_json(self.drive.path(remote + '/READY.json'))
-                if ready.get('dataset') != dataset or ready.get('run_id') != run_id:
+                if ready.get('dataset') != dataset or ready.get('run_id') != candidate:
                     raise ValueError('Recovery identity mismatch: ' + remote)
                 result.append(dict(remote=remote, ready=ready))
         return sorted(result, key=lambda x: (x['ready']['run_id'], x['ready'].get('created_ns', 0)), reverse=True)

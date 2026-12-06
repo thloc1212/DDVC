@@ -21,11 +21,12 @@ def validate_full(cfg, dataset):
     if cfg.get('online_quality',False):raise ValueError('Full control must be TWO-STAGE, not Joint')
 
 
-def fetch_binary(drive, snap, name, output):
+def fetch_binary(drive, snap, name, output, *, split='val'):
     p=PurePosixPath(name)
     if p.is_absolute() or '..' in p.parts or '\\' in name:raise ValueError('Unsafe recovery path')
-    if not (p.name=='head-best.pt' or ('cache','val')==p.parts[2:4] and p.suffix in ('.npz','.json')):
-        raise ValueError('Only the frozen head and VAL feature shards may be restored')
+    if split not in ('train', 'val') or not (
+            p.name=='head-best.pt' or ('cache',split)==p.parts[2:4] and p.suffix in ('.npz','.json')):
+        raise ValueError('Only the frozen head and requested feature shards may be restored')
     meta=snap['ready']['files'][name]
     if meta['bytes']>128*2**20:raise ValueError('Unexpected large quality artifact')
     target=Path(output)/Path(*p.parts);target.parent.mkdir(parents=True,exist_ok=True)
@@ -39,20 +40,23 @@ def fetch_binary(drive, snap, name, output):
     return target
 
 
-def restore_control(drive, dataset, folder):
+def restore_control(drive, dataset, folder, *, run_ids=None):
     folder=Path(folder);folder.mkdir(parents=True,exist_ok=True)
     store=Store(drive,folder)
     pinned=folder/'control_snapshot.json'
     if pinned.is_file():
         selected=json.loads(pinned.read_text(encoding='utf8'))
+        if run_ids and tuple(selected[key]['ready']['run_id'] for key in ('generator','quality')) != run_ids:
+            raise ValueError('Cached Full snapshots differ from requested runs')
         g=generator(store,selected['generator'])
         validate_full(g['cfg'],dataset)
         qs=selected['quality'];qm=store.get(qs,f'runs/{dataset}/manifest.json')
         if not quality_matches(g,qm):raise ValueError('Pinned head/generator linkage changed')
     else:
         g=None;qs=None;qm=None
-        quality_snaps=store.snapshots('prawn_caption_match_quality',dataset)
-        for gs in store.snapshots('prawn_caption_match_generator',dataset):
+        generator_id, quality_id = run_ids or (None, None)
+        quality_snaps=store.snapshots('prawn_caption_match_quality',dataset,run_id=quality_id)
+        for gs in store.snapshots('prawn_caption_match_generator',dataset,run_id=generator_id):
             try:
                 candidate=generator(store,gs);validate_full(candidate['cfg'],dataset)
             except (ValueError,KeyError) as error:

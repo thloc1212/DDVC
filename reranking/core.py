@@ -57,7 +57,7 @@ def temporal_iou(a,b):
     return x/max(1e-12,(a[1]-a[0])+(b[1]-b[0])-x)
 
 
-def select(rows,n,quality,beta):
+def select(rows,n,quality,beta,*,quality_only=False):
     """Same Gaussian Soft-NMS as C1; only initial score receives beta*quality.
 
     No GT argument. Counter N, timestamps and generated sentences are retained.
@@ -69,7 +69,7 @@ def select(rows,n,quality,beta):
         if not math.isfinite(q) or not 0<=q<=1:raise ValueError('Invalid quality')
         p=copy.deepcopy(row);score=joint_score(p)
         p.update(joint_score=score,reranker_quality=float(q),reranker_beta=float(beta))
-        pending.append((p,score+beta*q,index))
+        pending.append((p,q if quality_only else score+beta*q,index))
     chosen=[]
     while pending and len(chosen)<n:
         index=max(range(len(pending)),key=lambda i:pending[i][1])
