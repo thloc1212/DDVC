@@ -4,10 +4,16 @@ import argparse
 from collections import defaultdict
 import contextlib
 import json
+from pathlib import Path
+import sys
 
 import numpy as np
 
-from table5_followup import FULL_RUNS, ROOT, TABLE5_SOURCE, table_rows
+# Molab's safe-path mode can omit the script directory from sys.path.
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
+
+from table5_followup import FULL_RUNS, TABLE5_SOURCE, table_rows
 from prawn_ablation import auth, evaluation_setup
 from prawn_ablation_control import restore_control
 from prawn_ablation_eval import FIXED, official_scores, with_f1
