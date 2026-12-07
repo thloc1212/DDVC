@@ -11,7 +11,7 @@ from densevid_eval3.SODA.soda import SODA
 from densevid_eval3.SODA.dataset import ANETCaptions
 from densevid_eval3.eval_para import eval_para
 
-def eval_tool(prediction, referneces=None, metric='Meteor', soda_type='c', verbose=False):
+def eval_tool(prediction, referneces=None, metric='Meteor', soda_type='c', verbose=False, *, video_observer=None):
 
     args = type('args', (object,), {})()
     args.prediction = prediction
@@ -38,14 +38,16 @@ def eval_tool(prediction, referneces=None, metric='Meteor', soda_type='c', verbo
                      scorer=args.metric,
                      verbose=args.verbose
                      )
+    evaluator.video_observer = video_observer
     result = evaluator.evaluate()
 
     return result
 
-def eval_soda(p, ref_list,verbose=False):
+def eval_soda(p, ref_list,verbose=False, *, video_observer=None):
     score_sum = []
     for ref in ref_list:
-        r = eval_tool(prediction=p, referneces=[ref], verbose=verbose, soda_type='c')
+        r = eval_tool(prediction=p, referneces=[ref], verbose=verbose, soda_type='c',
+                      video_observer=video_observer)
         score_sum.append(r['Meteor'])
     soda_avg = np.mean(score_sum, axis=0) #[avg_pre, avg_rec, avg_f1]
     soda_c_avg = soda_avg[-1]

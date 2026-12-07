@@ -1,7 +1,7 @@
 from densevid_eval3.evaluate2018 import main as eval2018
 from densevid_eval3.evaluate2021 import main as eval2021
 
-def eval_dvc(json_path, reference, no_lang_eval=False, topN=1000, version='2018',infer_mode=False):
+def eval_dvc(json_path, reference, no_lang_eval=False, topN=1000, version='2018',infer_mode=False, *, video_observer=None):
     args = type('args', (object,), {})()
     args.submission = json_path
     args.max_proposals_per_video = topN
@@ -12,6 +12,7 @@ def eval_dvc(json_path, reference, no_lang_eval=False, topN=1000, version='2018'
         args.verbose = False
     args.no_lang_eval = no_lang_eval
     args.references = reference
+    args.video_observer = video_observer
     eval_func = eval2018 if version=='2018' else eval2021
     score = eval_func(args)
     return {k:[float(i) for i in v] for k,v in score.items()}

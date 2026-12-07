@@ -155,6 +155,10 @@ class ANETcaptions(object):
                 best_recall = max(best_recall, new_recall)
             recall[vid_i] = best_recall
             precision[vid_i] = best_precision
+        observer = getattr(self, 'video_observer', None)
+        if observer is not None:
+            observer('Precision', dict(zip(gt_vid_ids, precision)))
+            observer('Recall', dict(zip(gt_vid_ids, recall)))
         return sum(precision) / len(precision), sum(recall) / len(recall)
 
     def evaluate_tiou(self, tiou):
@@ -246,6 +250,9 @@ class ANETcaptions(object):
                         print("Calculated tIoU: %1.1f, %s: %0.3f" % (tiou, method[m], output[method[m]]))
             else:
                 output[method] = np.mean(list(all_scores.values()))
+                observer = getattr(self, 'video_observer', None)
+                if observer is not None and method == 'CIDEr':
+                    observer(method, all_scores)
                 if self.verbose:
                    print("Calculated tIoU: %1.1f, %s: %0.3f" % (tiou, method, output[method]))
 
@@ -258,6 +265,7 @@ def main(args):
                              tious=args.tious,
                              max_proposals=args.max_proposals_per_video,
                              verbose=args.verbose, no_lang_eval=args.no_lang_eval)
+    evaluator.video_observer = getattr(args, 'video_observer', None)
     evaluator.evaluate()
     # evaluator.scores['tiou'] = args.tious
     return evaluator.scores

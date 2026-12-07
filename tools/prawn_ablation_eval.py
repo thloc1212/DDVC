@@ -28,13 +28,14 @@ def with_f1(scores):
     return result
 
 
-def official_scores(path, references, paragraphs):
+def official_scores(path, references, paragraphs, *, video_observer=None):
     sys.path[:0] = [str(ROOT/'densevid_eval3'),str(ROOT/'densevid_eval3/SODA')]
     from densevid_eval3.eval_dvc import eval_dvc
     from densevid_eval3.eval_soda import eval_soda
     from densevid_eval3.eval_para import eval_para
-    result = {k:float(np.mean(v)) for k,v in eval_dvc(str(path),references,version='2018',infer_mode=True).items()}
-    result.update(eval_soda(str(path),ref_list=references))
+    result = {k:float(np.mean(v)) for k,v in eval_dvc(
+        str(path),references,version='2018',infer_mode=True,video_observer=video_observer).items()}
+    result.update(eval_soda(str(path),ref_list=references,video_observer=video_observer))
     result.update(eval_para(str(path),referneces=paragraphs))
     result['MetaScore'] = result['METEOR']+result['soda_c']
     return with_f1({k:float(v)*100 for k,v in result.items()})

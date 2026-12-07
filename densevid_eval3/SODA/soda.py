@@ -105,6 +105,9 @@ class SODA:
                 p_best[i].append(_p[i][best_idx[i]])
                 r_best[i].append(_r[i][best_idx[i]])
                 f_best[i].append(_f[i][best_idx[i]])
+        observer = getattr(self, 'video_observer', None)
+        if observer is not None and self.soda_type == 'c':
+            observer('soda_c', dict(zip(self.gt_vids, np.mean(f_best, axis=0))))
         precision = np.mean(p_best, axis=1)
         recall = np.mean(r_best, axis=1)
         f1 = np.mean(f_best, axis=1)
