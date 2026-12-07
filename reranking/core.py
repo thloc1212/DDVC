@@ -39,12 +39,17 @@ def iou_matrix(a,b):
     return inter/np.maximum(union,1e-12)
 
 
-def targets(rows,annotation,idf):
-    """One joint target: temporal IoU x weighted lexical F1 for the SAME GT event."""
+def target_components(rows,annotation,idf):
     gt=annotation['timestamps'];captions=annotation['sentences']
     if len(gt)!=len(captions) or not gt:raise ValueError('Invalid training annotation')
     lexical=np.array([[caption_f1(r['sentence'],s,idf) for s in captions] for r in rows])
-    reward=iou_matrix([r['timestamp'] for r in rows],gt)*lexical
+    return iou_matrix([r['timestamp'] for r in rows],gt), lexical
+
+
+def targets(rows,annotation,idf):
+    """One joint target: temporal IoU x weighted lexical F1 for the SAME GT event."""
+    temporal,lexical=target_components(rows,annotation,idf)
+    reward=temporal*lexical
     return reward.max(-1).astype(np.float32),reward.astype(np.float32)
 
 
