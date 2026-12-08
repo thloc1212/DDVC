@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-DATASET=${1:?Usage: table5_followup.sh yc2|anet [reports|quality|a1|a6|all|matched|targets]}
+DATASET=${1:?Usage: table5_followup.sh yc2|anet [reports|quality|a1|a6|all|matched|targets|reuse|inputs|pr-controls]}
 STAGE=${2:-all}
 case "$DATASET" in yc2|anet) ;; *) echo "Use yc2 or anet" >&2; exit 2;; esac
-case "$STAGE" in reports|quality|a1|a6|all|matched|targets) ;; *) echo "Unknown stage: $STAGE" >&2; exit 2;; esac
+case "$STAGE" in reports|quality|a1|a6|all|matched|targets|reuse|inputs|pr-controls) ;; *) echo "Unknown stage: $STAGE" >&2; exit 2;; esac
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 WORK=$(dirname "$REPO")
@@ -24,5 +24,18 @@ if [[ "$STAGE" == matched ]]; then
 fi
 if [[ "$STAGE" == targets ]]; then
     exec "$PY" -u "$REPO/tools/table5_targets.py" "$DATASET"
+fi
+if [[ "$STAGE" == reuse ]]; then
+    exec "$PY" -u "$REPO/tools/table5_reuse.py" "$DATASET"
+fi
+if [[ "$STAGE" == inputs ]]; then
+    exec "$PY" -u "$REPO/tools/table5_targets.py" "$DATASET" --inputs
+fi
+if [[ "$STAGE" == pr-controls ]]; then
+    for part in hard-only fixed-fusion; do
+        bash "$REPO/tools/prawn_ablation.sh" worker "$DATASET" --part "$part"
+    done
+    echo "PR_CONTROLS_COMPLETE $DATASET"
+    exit
 fi
 exec "$PY" -u "$REPO/tools/table5_followup.py" "$DATASET" "$STAGE"

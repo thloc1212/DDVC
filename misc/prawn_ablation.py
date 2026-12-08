@@ -1,7 +1,8 @@
 """One-factor ablation profiles. Caption-aware matching is never disabled."""
 import os
 
-VARIANTS = ('full', 'no_content', 'no_pr', 'joint')
+PR_FUSIONS = {'hard_only': 'hard_only', 'fixed_fusion': 'fixed_fusion'}
+VARIANTS = ('full', 'no_content', 'no_pr', 'joint', *PR_FUSIONS)
 
 
 def variant():
@@ -27,8 +28,10 @@ def configure(cfg):
     if v == 'full':
         return cfg  # Preserve historical Full configuration/signatures exactly.
     cfg.update(prawn_ablation_variant=v, learned_proposal_mask=v != 'no_pr',
-               proposal_mask_content_conditioned=v not in ('no_content', 'no_pr'),
+               proposal_mask_content_conditioned=v not in ('no_content', 'no_pr', 'hard_only'),
                online_quality=v == 'joint')
+    if v in PR_FUSIONS:
+        cfg['proposal_mask_fusion'] = PR_FUSIONS[v]
     if v == 'joint':
         cfg.update(quality_gradient_mode='joint', quality_loss_coef=.1, quality_head_lr=.001,
                    quality_generation_chunk=4, quality_annotation_file=cfg['train_caption_file'])
@@ -41,8 +44,10 @@ def validate(cfg):
         raise ValueError('Unknown saved ablation profile')
     if cfg.get('learned_proposal_mask') is not (v != 'no_pr'):
         raise ValueError('Proposal reweighting differs from ablation profile')
-    if cfg.get('proposal_mask_content_conditioned') is not (v not in ('no_content', 'no_pr')):
+    if cfg.get('proposal_mask_content_conditioned') is not (v not in ('no_content', 'no_pr', 'hard_only')):
         raise ValueError('Content flag differs from ablation profile')
+    if cfg.get('proposal_mask_fusion', 'confidence') != PR_FUSIONS.get(v, 'confidence'):
+        raise ValueError('Fusion mode differs from ablation profile')
     if cfg.get('proposal_mask_loss_coef') != 0.:
         raise ValueError('Auxiliary mask loss must stay OFF')
     if not cfg.get('caption_match_enabled') or cfg.get('caption_match_weight') != .5:

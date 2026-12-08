@@ -199,11 +199,14 @@ class Workflow:
             y[i,:n]=torch.as_tensor(v['quality'],device=device);valid[i,:n]=True
         return x,y,valid
 
-    def fit(self):
+    def make_head(self):
+        return JointQualityHead()
+
+    def fit(self, *, on_epoch=None):
         device='cuda' if torch.cuda.is_available() else 'cpu'
         all_train=self.load('train');fit=[v for v in all_train if v['fold']=='head_fit'];dev=[v for v in all_train if v['fold']=='head_dev']
         if set(v['video_id'] for v in fit)&set(v['video_id'] for v in dev):raise ValueError('Head fit/dev leakage')
-        torch.manual_seed(TRAINING_SEED);model=JointQualityHead().to(device)
+        torch.manual_seed(TRAINING_SEED);model=self.make_head().to(device)
         optimizer=torch.optim.AdamW(model.parameters(),lr=.001,weight_decay=1e-4)
         last=self.folder/'head-last.pt';best=self.folder/'head-best.pt';start=0;minimum=float('inf');history=[]
         if last.is_file():
@@ -241,6 +244,8 @@ class Workflow:
             atomic_torch(last,dict(signature=self.sig,model=model.state_dict(),optimizer=optimizer.state_dict(),
                                   next_epoch=epoch+1,best_dev_loss=minimum,history=history))
             atomic_json(self.folder/'head_history.json',history);print('HEAD_EPOCH',json.dumps(row),flush=True)
+            if on_epoch is not None:
+                on_epoch(epoch+1)
         cp=torch.load(best,map_location=device,weights_only=False);model.load_state_dict(cp['model']);model.eval()
         qualities=[]
         with torch.no_grad():

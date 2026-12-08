@@ -61,16 +61,23 @@ def hard_window(boxes, positions):
 
 class LearnedGatedProposalMask(nn.Module):
     def __init__(self, bins=64, encoding_dim=128, content_conditioned=False,
-                 query_dim=512, visual_dim=768, content_dim=128):
+                 query_dim=512, visual_dim=768, content_dim=128, fusion='confidence'):
         super().__init__()
         if bins < 2 or encoding_dim < 8 or encoding_dim % 8:
             raise ValueError('bins >= 2 and encoding_dim divisible by 8 are required')
         self.bins, self.encoding_dim = bins, encoding_dim
+        if fusion not in ('confidence', 'hard_only', 'fixed_fusion'):
+            raise ValueError('Unknown proposal mask fusion')
+        self.fusion = fusion
+        self.content_conditioned = content_conditioned
+        if fusion == 'hard_only':
+            if content_conditioned:
+                raise ValueError('Hard-window only does not use a content branch')
+            return
         # Original uses BatchNorm1d; LayerNorm supports a single matched event.
         self.mask_model = nn.Sequential(
             nn.Linear(encoding_dim + bins, encoding_dim, bias=False),
             nn.LayerNorm(encoding_dim), nn.ReLU(), nn.Linear(encoding_dim, bins))
-        self.content_conditioned = content_conditioned
         self.query_dim, self.visual_dim = query_dim, visual_dim
         if content_conditioned:
             self.query_project = nn.Sequential(nn.Linear(query_dim, content_dim), nn.LayerNorm(content_dim))
@@ -120,6 +127,12 @@ class LearnedGatedProposalMask(nn.Module):
         length = int(valid.sum())
         if length == 0:
             raise ValueError('Proposal mask requires at least one valid video frame')
+        positions = (torch.arange(length, device=boxes.device).float() + .5)[None] / length
+        if self.fusion == 'hard_only':
+            hard = boxes.new_zeros((len(boxes), valid.numel()))
+            hard[:, valid] = hard_window(boxes, positions).to(hard.dtype)
+            return {'weights': hard, 'logits': torch.zeros_like(hard),
+                    'hard': hard, 'gate': boxes.new_ones((len(boxes), 1))}
         anchor_boxes = boxes.detach() if anchor_boxes is None else anchor_boxes.detach()
         if anchor_boxes.shape != boxes.shape:
             raise ValueError('Anchors and proposals must have the same shape')
@@ -130,7 +143,6 @@ class LearnedGatedProposalMask(nn.Module):
         grid_logits = self.mask_model(torch.cat((encoded, anchor_mask), -1))
         # Interpolate only along real frame positions; padding never changes a mask.
         local_logits = F.interpolate(grid_logits[:, None], size=length, mode='linear', align_corners=False)[:, 0]
-        positions = (torch.arange(length, device=boxes.device).float() + .5)[None] / length
         if self.content_conditioned:
             local_logits = local_logits + self.content_logits(
                 boxes, positions, valid, event_queries, visual_features)
@@ -139,7 +151,8 @@ class LearnedGatedProposalMask(nn.Module):
         hard = torch.zeros_like(logits)
         hard[:, valid] = hard_window(boxes, positions).to(logits.dtype)
         soft = logits.sigmoid() * valid
-        gate = event_scores.clamp(0, 1).unsqueeze(-1)
+        gate = (boxes.new_full((len(boxes), 1), .5) if self.fusion == 'fixed_fusion'
+                else event_scores.clamp(0, 1).unsqueeze(-1))
         weights = (gate * hard + (1 - gate) * soft) * valid
         return {'weights': weights, 'logits': logits, 'hard': hard, 'gate': gate}
 

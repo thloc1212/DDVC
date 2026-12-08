@@ -82,6 +82,8 @@ def validate_resume(config, previous):
     from misc.c1_recipe import validate_training_method as validate_method
     validate_method(config)
     validate_method(previous)
+    if config.get('proposal_mask_fusion', 'confidence') != previous.get('proposal_mask_fusion', 'confidence'):
+        raise ValueError('Resume proposal-mask fusion differs')
     if config.get('gradient_accumulation_steps', 1) != previous.get('gradient_accumulation_steps', 1):
         raise ValueError('Resume effective batch changed; start a new run for a batch ablation.')
     for key,default in [('precision','fp32'),('allow_tf32',False),('nthreads',0),('pin_memory',False)]:

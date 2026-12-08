@@ -14,8 +14,9 @@ import zipfile
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT),str(ROOT/'tools')]
 WORK=ROOT.parent
-TRAIN_PROFILES={'no-content':'no_content','no-pr':'no_pr','joint':'joint'}
-PARTS=('no-content','no-pr','quality','beta','joint')
+TRAIN_PROFILES={'no-content':'no_content','no-pr':'no_pr','joint':'joint',
+                'hard-only':'hard_only','fixed-fusion':'fixed_fusion'}
+PARTS=(*TRAIN_PROFILES, 'quality','beta')
 
 
 def revision():return subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()
@@ -113,7 +114,11 @@ def worker(args):
                 env['PYTHONPATH']=os.pathsep.join(map(str,[source/'tools',source,source/'ddvc/ops']))+os.pathsep+os.environ.get('PYTHONPATH','')
                 # Child stays attached; the verified generator/head workers own their snapshots.
                 subprocess.run([sys.executable,'-u',str(source/'tools/prawn_ablation_train.py'),args.dataset],cwd=source,env=env,check=True)
-                if args.part=='joint':
+                if args.part in ('hard-only','fixed-fusion'):
+                    from table5_pr_controls import evaluate_pr
+                    evaluation_setup()
+                    folder=evaluate_pr(drive, source.parent, args.dataset, TRAIN_PROFILES[args.part])
+                elif args.part=='joint':
                     from misc.prawn_ablation import run_name
                     old=os.environ.get('PRAWN_ABLATION_VARIANT');os.environ['PRAWN_ABLATION_VARIANT']='joint'
                     try:folder=source.parent/'runs'/run_name(args.dataset)/'joint_evaluation'
@@ -235,7 +240,7 @@ def main():
             base=WORK/('train_'+v)
             name=f'{args.dataset}_loo_{v}_e{15 if args.dataset=="yc2" else 6}_b1'
             paths += [base/'logs'/(args.dataset+'.drive.log'),base/'logs'/(name+'.launch.log'),base/'logs'/(name+'.log')]
-            if args.part!='joint':paths += [base/'frozen_quality/logs'/(args.dataset+'.rerank.log')]
+            if args.part in ('no-content','no-pr'):paths += [base/'frozen_quality/logs'/(args.dataset+'.rerank.log')]
         os.execvp('tail',['tail','-n','25','-F',*map(str,paths)])
 
 

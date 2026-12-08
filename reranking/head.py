@@ -6,16 +6,29 @@ from .core import AUX
 
 
 class JointQualityHead(nn.Module):
-    def __init__(self,hidden=128):
+    def __init__(self,hidden=128,*,input_ablation=None):
         super().__init__()
+        if input_ablation not in (None, 'no_context', 'no_auxiliary'):
+            raise ValueError('Unknown quality head input ablation')
+        self.input_ablation = input_ablation
         self.visual=nn.Sequential(nn.Linear(768,hidden),nn.LayerNorm(hidden),nn.GELU())
         self.text=nn.Sequential(nn.Linear(768,hidden),nn.LayerNorm(hidden),nn.GELU())
-        self.score=nn.Sequential(nn.Linear(5*hidden+AUX,hidden),nn.GELU(),nn.Dropout(.1),nn.Linear(hidden,1))
+        widths = {None: 5*hidden+AUX, 'no_context': 4*hidden+AUX-1,
+                  'no_auxiliary': 5*hidden}
+        self.score=nn.Sequential(nn.Linear(widths[input_ablation],hidden),nn.GELU(),nn.Dropout(.1),nn.Linear(hidden,1))
 
     def forward(self,features):
         a,b,t,extra=features.split((768,768,768,AUX),dim=-1)
-        a=self.visual(a);b=self.visual(b);t=self.text(t)
-        fused=torch.cat((a,t,a*t,(a-t).abs(),a-b,extra),dim=-1)
+        a=self.visual(a);t=self.text(t)
+        terms = [a, t, a*t, (a-t).abs()]
+        if self.input_ablation != 'no_context':
+            terms.append(a-self.visual(b))
+        else:
+            # The seventh scalar is also derived from context.
+            extra = torch.cat((extra[..., :6], extra[..., 7:]), dim=-1)
+        if self.input_ablation != 'no_auxiliary':
+            terms.append(extra)
+        fused=torch.cat(terms,dim=-1)
         return self.score(fused).squeeze(-1)
 
 

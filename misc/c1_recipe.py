@@ -11,7 +11,7 @@ METHOD = dict(learned_proposal_mask=True, proposal_mask_loss_coef=0.0,
 def validate_method(config):
     expected_method = dict(METHOD)
     variant = config.get('prawn_ablation_variant')
-    if variant in ('no_content', 'no_pr'):
+    if variant in ('no_content', 'no_pr', 'hard_only'):
         expected_method['proposal_mask_content_conditioned'] = False
     if variant == 'no_pr':
         expected_method['learned_proposal_mask'] = False

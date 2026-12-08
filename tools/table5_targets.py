@@ -22,9 +22,13 @@ from table5_followup import BETAS, FULL_RUNS, shards, validate_folds
 
 
 class CachedTargetWorkflow(Workflow):
-    def __init__(self, folder, dataset, run_signature, videos):
+    def __init__(self, folder, dataset, run_signature, videos, input_ablation=None):
         self.folder, self.dataset, self.sig = folder, dataset, run_signature
         self.videos = videos
+        self.input_ablation = input_ablation
+
+    def make_head(self):
+        return JointQualityHead(input_ablation=self.input_ablation)
 
     def load(self, split):
         if split != "train":
@@ -66,11 +70,13 @@ def choose_beta(model, dev, device):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dataset", choices=tuple(FULL_RUNS))
+    parser.add_argument("--inputs", action="store_true", help="Ablate inputs with the original product target")
     args = parser.parse_args()
     dataset = args.dataset
     work = ROOT.parent
     cache = work / "cache" / dataset
-    output = work / "target_results" / dataset
+    study = "inputs" if args.inputs else "targets"
+    output = work / ("input_results" if args.inputs else "target_results") / dataset
     output.mkdir(parents=True, exist_ok=True)
     drive = auth()
     control = restore_control(drive, dataset, cache / "full", run_ids=FULL_RUNS[dataset])
@@ -92,27 +98,38 @@ def main():
         fold = "head_dev" if vid in dev_ids else "head_fit"
         if vid in videos or vid not in train or video["fold"] != fold:
             raise ValueError("TRAIN cache does not match the signed fit/dev partition")
-        labels[vid] = relabel(video, train[vid], idf)
+        if not args.inputs:
+            labels[vid] = relabel(video, train[vid], idf)
         videos[vid] = video
     if set(videos) != (fit_ids | dev_ids):
         raise ValueError("TRAIN cache is incomplete")
     # Match the original extraction order used before applying the epoch seed.
     ordered = [videos[vid] for vid in sorted(videos)]
     dev = [videos[vid] for vid in sorted(dev_ids)]
-    variants = ("product_archived", "temporal_only", "lexical_only", "equal_sum")
+    variants = (("full_input_archived", "no_context", "no_auxiliary") if args.inputs else
+                ("product_archived", "temporal_only", "lexical_only", "equal_sum"))
+    reference_variant = variants[0]
     result = []
-    remote_parent = drive.path("analysis/maps_table5_targets")
+    remote_parent = drive.path(f"analysis/maps_table5_{study}")
     remote = remote_parent + "/" + dataset
 
     def sync():
         drive.call("copy", str(output), remote, quiet=True)
         drive.call("check", str(output), remote, "--one-way", quiet=True)
 
+    def checkpoint_head(epoch):
+        if epoch % 5 == 0:
+            sync()
+
     config = dict(control["identity"], cache_signature=manifest["signature"], same_reference=True,
                   fixed_beta=FIXED[dataset], head_dev_beta_grid=BETAS,
                   beta_selection_metric="mean one-to-one product reward on TRAIN head-dev for all heads",
                   targets=dict(product_archived="max(tIoU * IDF-F1)", temporal_only="max(tIoU)",
                                lexical_only="max(IDF-F1)", equal_sum="max(0.5*tIoU + 0.5*IDF-F1)"))
+    if args.inputs:
+        config["targets"] = "archived product target for all heads"
+        config["input_ablations"] = {"no_context": "drop local-context difference and cosine scalar",
+                                     "no_auxiliary": "drop all eight auxiliary scalars"}
     drive.call("mkdir", remote_parent, quiet=True)
     existing = drive.call("lsf", remote_parent, "--dirs-only", "--max-depth", "1", quiet=True).splitlines()
     if f"{dataset}/" in existing and not any(output.iterdir()):
@@ -128,19 +145,21 @@ def main():
     for variant in variants:
         folder = output / variant
         folder.mkdir(exist_ok=True)
-        if variant == "product_archived":
+        ablation = variant if args.inputs and variant != reference_variant else None
+        if variant == reference_variant:
             best = original_head
             head_sig = manifest["signature"]
         else:
             head_sig = signature(dict(config, target=variant, recipe="frozen-head-v1"))
-            relabelled = [dict(v, quality=labels[v["video_id"]][variant]) for v in ordered]
-            CachedTargetWorkflow(folder, dataset, head_sig, relabelled).fit()
+            relabelled = ordered if args.inputs else [dict(v, quality=labels[v["video_id"]][variant]) for v in ordered]
+            CachedTargetWorkflow(folder, dataset, head_sig, relabelled, input_ablation=ablation).fit(
+                on_epoch=checkpoint_head if args.inputs else None)
             best = folder / "head-best.pt"
             del relabelled
         checkpoint = torch.load(best, map_location="cpu", weights_only=True)
         if checkpoint["signature"] != head_sig or checkpoint["beta"] != FIXED[dataset]:
             raise ValueError("Head checkpoint or fixed beta changed")
-        model = JointQualityHead().to(device).eval()
+        model = JointQualityHead(input_ablation=ablation).to(device).eval()
         model.load_state_dict(checkpoint["model"], strict=True)
         beta, grid = choose_beta(model, dev, device)
         atomic_json(folder / "beta_selection.json", dict(beta=beta, grid=grid))
@@ -159,14 +178,14 @@ def main():
             predictions = select_fixed(raw, q, chosen)
             stat = score(cache / "target_scoring", name, predictions, control["cfg"],
                          dict(control["identity"], target=variant, beta_policy=policy, head_sha256=sha(best)), chosen)
-            if variant == "product_archived" and policy == "fixed":
+            if variant == reference_variant and policy == "fixed":
                 expected = control["policies"]["reranker_softnms"]["scores"]
                 if any(abs(stat[k]-expected[k]) > 1e-4 for k in ("CIDEr", "METEOR", "Bleu_4", "soda_c", "F1")):
                     raise ValueError("Archived product control did not reproduce the Full result")
-            result.append(dict(target=variant, beta_policy=policy, **stat))
+            result.append(dict(**{("input" if args.inputs else "target"): variant}, beta_policy=policy, **stat))
             write_table(output / "summary.tsv", result)
             sync()
-    print("TARGET_ABLATION_COMPLETE", dataset, remote, flush=True)
+    print(("INPUT" if args.inputs else "TARGET") + "_ABLATION_COMPLETE", dataset, remote, flush=True)
 
 
 if __name__ == "__main__":

@@ -11,13 +11,14 @@ import c1_rclone as transport
 import c1_pipeline as pipeline
 import c1_rerank
 import prawn_content_mask as chain
-from misc.prawn_ablation import namespace, variant
+from misc.prawn_ablation import PR_FUSIONS, namespace, variant
 from prawn_results_viewer import Store
 
 
 def main():
     dataset=sys.argv[1];work=ROOT.parent
-    if variant() not in ('no_content','no_pr','joint'):raise ValueError('This entry point does not retrain Full')
+    generator_only = variant() in PR_FUSIONS
+    if variant() not in ('no_content','no_pr','joint', *PR_FUSIONS):raise ValueError('This entry point does not retrain Full')
     config=Path('/marimo/secrets/rclone.conf')
     if not config.is_file():
         transport.restore_auth(Path('/marimo/KLTN_DRIVE_PRIVATE.env'),config,'kltnbackup')
@@ -44,6 +45,8 @@ def main():
         if state['source_commit']!=transport.revision() or state.get('variant')!=transport.RUN_VARIANT:
             raise ValueError('Local generator belongs to a different ablation/source')
         if state.get('status')=='COMPLETE_BACKED_UP':
+            if generator_only:
+                return
             # Restore the runtime and immutable data without mutating a completed config.
             if not (work/'provenance/cuda_ready').is_file():
                 subprocess.run(['bash',str(ROOT/'tools/c1_molab.sh'),'setup'],cwd=ROOT,check=True)
@@ -65,6 +68,13 @@ def main():
                     print('ABLATION_QUALITY_RESTORED',dataset,ready['run_id'],flush=True)
                     break
     (work/'logs').mkdir(exist_ok=True)
+    if generator_only:
+        state = chain.read_state(state_path)
+        checkpoint = work/'runs'/pipeline.run_name(dataset)/'model-last.pth'
+        flags = ['--resume' if checkpoint.is_file() else '--retry'] if state else []
+        chain.command('c1_drive.sh', 'start', dataset, *flags)
+        chain.wait_stage(dataset)
+        return
     chain.worker(SimpleNamespace(dataset=dataset,resume=True))
 
 

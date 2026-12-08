@@ -45,7 +45,8 @@ class GPT2CaptionModel(nn.Module):
                 self.proposal_mask = LearnedGatedProposalMask(
                     opt.proposal_mask_bins, opt.proposal_mask_encoding_dim,
                     content_conditioned=getattr(opt, 'proposal_mask_content_conditioned', False),
-                    query_dim=opt.hidden_dim, content_dim=getattr(opt, 'proposal_mask_content_dim', 128))
+                    query_dim=opt.hidden_dim, content_dim=getattr(opt, 'proposal_mask_content_dim', 128),
+                    fusion=getattr(opt, 'proposal_mask_fusion', 'confidence'))
 
         self.prefix_token=self.tokenizer("<|endoftext|>",return_tensors="pt")["input_ids"].to(opt.device)
 
